@@ -1,0 +1,103 @@
+name: Build FF Xi Mang Pro APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Extract source
+        shell: bash
+        run: |
+          ZIP=$(find . -maxdepth 1 -iname '*v2*.zip' -print -quit)
+          if [ -z "$ZIP" ]; then
+            echo "Source ZIP not found"
+            exit 1
+          fi
+          mkdir -p project
+          unzip -o "$ZIP" -d project
+          test -f project/settings.gradle
+          test -f project/app/build.gradle
+          sed -i '/compileSdk 35/a\ buildToolsVersion "35.0.0"' project/app/build.gradle
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK
+        run: |
+          sdkmanager "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;34.0.0" \
+            "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+
+      - name: Build APK
+        working-directory: project
+        shell: bash
+        run: |
+          gradle --version
+          set +e
+          gradle --no-daemon \
+            --no-build-cache \
+            --max-workers=2 \
+            --console=plain \
+            --stacktrace \
+            :app:assembleDebug \
+            2>&1 | tee ../build-log.txt
+          RESULT=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RESULT" -ne 0 ]; then
+            echo "## BUILD ERROR" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -A 12 -E '(^e:|error:|What went wrong:|Execution failed|Could not)' ../build-log.txt \
+              | head -n 150 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit "$RESULT"
+          fi
+
+      - name: Verify APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify \
+            project/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Prepare APK
+        run: |
+          cp project/app/build/outputs/apk/debug/app-debug.apk FF-Xi-Mang-Pro-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: FF-Xi-Mang-Pro-APK
+          path: FF-Xi-Mang-Pro-debug.apk
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: BUILD-LOG
+          path: build-log.txt
+          if-no-files-found: ignore
