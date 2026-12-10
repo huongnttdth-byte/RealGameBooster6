@@ -20,7 +20,7 @@ jobs:
       - name: Extract source
         shell: bash
         run: |
-          ZIP=$(find . -maxdepth 1 -iname '*v2*.zip' -print -quit)
+         ZIP=$(find . -maxdepth 1 -iname '*.zip' -print -quit)
           if [ -z "$ZIP" ]; then
             echo "Source ZIP not found"
             exit 1
